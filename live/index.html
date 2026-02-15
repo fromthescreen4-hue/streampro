@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StreamPro - Live</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/lucide/0.263.0/lucide.min.css" rel="stylesheet">
+    
+    <!-- Video.js -->
+    <link href="https://vjs.zencdn.net/8.10.0/video-js.css" rel="stylesheet" />
+    <script src="https://vjs.zencdn.net/8.10.0/video.min.js"></script>
+    
+    <!-- Video.js Quality Selector Plugins -->
+    <script src="https://unpkg.com/videojs-contrib-quality-levels@2.1.0/dist/videojs-contrib-quality-levels.min.js"></script>
+    <script src="https://unpkg.com/videojs-hls-quality-selector@1.1.4/dist/videojs-hls-quality-selector.min.js"></script>
+    <link href="https://unpkg.com/videojs-hls-quality-selector@1.1.4/dist/videojs-hls-quality-selector.css" rel="stylesheet">
+
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        body { background-color: #0f1014; color: white; margin: 0; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- EASY EDIT: DEFAULT CONFIGURATION ---
+        const DEFAULT_STREAM = "https://amg01269-amg01269c1-sportstribal-emea-5204.playouts.now.amagi.tv/ts-eu-w1-n2/playlist/amg01269-willowtvfast-willowplus-sportstribalemea/playlist.m3u8";
+        // Paste a Cricbuzz Match URL here to fetch live stats (e.g., https://www.cricbuzz.com/live-cricket-scores/...)
+        const DEFAULT_CRICBUZZ_URL = ""; 
+        
+        const VideoPlayer = ({ src }) => {
+            const videoRef = useRef(null);
+            const playerRef = useRef(null);
+
+            useEffect(() => {
+                if (!playerRef.current) {
+                    const videoElement = document.createElement("video-js");
+                    videoElement.classList.add("vjs-big-play-centered");
+                    videoRef.current.appendChild(videoElement);
+
+                    const player = playerRef.current = videojs(videoElement, {
+                        autoplay: true,
+                        controls: true,
+                        sources: [{ src, type: "application/x-mpegURL" }],
+                        fluid: true,
+                        liveui: true,
+                        html5: {
+                            vhs: { overrideNative: true }
+                        }
+                    });
+
+                    if (player.hlsQualitySelector) {
+                        player.hlsQualitySelector({ displayCurrentQuality: true });
+                    }
+                } else {
+                    const player = playerRef.current;
+                    player.src({ src, type: "application/x-mpegURL" });
+                }
+            }, [src]);
+
+            useEffect(() => {
+                return () => {
+                    if (playerRef.current && !playerRef.current.isDisposed()) {
+                        playerRef.current.dispose();
+                        playerRef.current = null;
+                    }
+                };
+            }, []);
+
+            return (
+                <div data-vjs-player ref={videoRef} className="w-full h-full rounded-xl overflow-hidden" />
+            );
+        };
+
+        const LiveStats = ({ matchUrl }) => {
+            const [stats, setStats] = useState(null);
+            const [loading, setLoading] = useState(false);
+
+            useEffect(() => {
+                if (!matchUrl) return;
+
+                const fetchStats = async () => {
+                    try {
+                        // Using the sanwebinfo/cricket-api endpoint structure
+                        const res = await fetch(`https://cricket-api.vercel.app/cri.php?url=${encodeURIComponent(matchUrl)}`);
+                        const data = await res.json();
+                        if (data && data.livescore) {
+                            setStats(data.livescore);
+                        }
+                    } catch (e) {
+                        console.error("Stats Fetch Error:", e);
+                    }
+                };
+
+                setLoading(true);
+                fetchStats();
+                const interval = setInterval(fetchStats, 15000); // Update every 15s
+                return () => clearInterval(interval);
+            }, [matchUrl]);
+
+            if (!matchUrl) return (
+                <div className="w-full max-w-4xl mt-4 bg-[#1a1c23] border border-gray-800 rounded-xl p-4 text-center">
+                    <p className="text-gray-500 text-sm">No Live Stats URL provided. Add a Cricbuzz URL in Admin Panel.</p>
+                </div>
+            );
+            if (!stats) return <div className="mt-4 text-gray-500 text-sm">Loading Stats...</div>;
+
+            return (
+                <div className="w-full max-w-4xl mt-4 bg-[#1a1c23] border border-gray-800 rounded-xl p-4 animate-in fade-in slide-in-from-bottom-4 duration-700">
+                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                        <div>
+                            <h2 className="text-lg font-bold text-indigo-400 mb-1">{stats.title}</h2>
+                            <p className="text-2xl md:text-3xl font-black text-white mb-1">{stats.current}</p>
+                            <p className="text-sm text-gray-400">{stats.update}</p>
+                        </div>
+                        <div className="text-left md:text-right space-y-1 w-full md:w-auto border-t md:border-t-0 border-gray-800 pt-3 md:pt-0">
+                            <div className="bg-red-600/10 text-red-500 px-3 py-1 rounded-full text-xs font-bold inline-block mb-2">LIVE</div>
+                            <p className="text-sm font-medium text-gray-300">{stats.runrate}</p>
+                            <p className="text-xs text-gray-500">{stats.batsman}</p>
+                            <p className="text-xs text-gray-500">{stats.bowler}</p>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const LivePage = () => {
+            const [src, setSrc] = useState(null);
+            const [statsUrl, setStatsUrl] = useState(DEFAULT_CRICBUZZ_URL);
+
+            useEffect(() => {
+                const params = new URLSearchParams(window.location.search);
+                const streamUrl = params.get('src');
+                const cricUrl = params.get('stats');
+                
+                if (streamUrl) {
+                    setSrc(streamUrl);
+                } else {
+                    // Fallback to default if no param (Easy Edit mode)
+                    setSrc(DEFAULT_STREAM);
+                }
+                
+                if (cricUrl) {
+                    setStatsUrl(cricUrl);
+                }
+
+                lucide.createIcons();
+            }, []);
+
+            return (
+                <div className="min-h-screen flex flex-col">
+                    <header className="flex items-center gap-4 p-4 bg-[#0f1014] border-b border-gray-800 sticky top-0 z-50">
+                        <a href="../index.html" className="p-2 hover:bg-gray-800 rounded-full transition text-gray-400 hover:text-white">
+                            <i data-lucide="arrow-left" className="w-6 h-6"></i>
+                        </a>
+                        <div>
+                            <h1 className="text-lg font-bold text-white flex items-center gap-2">
+                                <span className="w-2 h-2 bg-red-600 rounded-full animate-pulse shadow-[0_0_10px_red]"></span>
+                                Live Stream
+                            </h1>
+                        </div>
+                    </header>
+
+                    <main className="flex-1 flex flex-col items-center justify-center bg-black p-4 md:p-10">
+                        <div className="w-full max-w-4xl aspect-video bg-[#1a1c23] rounded-xl overflow-hidden shadow-2xl border border-gray-800 relative">
+                            {src ? (
+                                <VideoPlayer src={src} />
+                            ) : (
+                                <div className="flex items-center justify-center h-full text-gray-500">Loading Stream...</div>
+                            )}
+                        </div>
+                        
+                        {/* Live Cricket Stats */}
+                        <LiveStats matchUrl={statsUrl} />
+                    </main>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<LivePage />);
+    </script>
+</body>
+</html>

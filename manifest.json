@@ -1,0 +1,44 @@
+<<<<<<< HEAD
+{
+    "name": "STREAM PRO",
+    "short_name": "STREAM PRO",
+    "start_url": "./index.html",
+    "display": "standalone",
+    "background_color": "#0b0c10",
+    "theme_color": "#0b0c10",
+    "orientation": "portrait",
+    "icons": [
+        {
+            "src": "https://cdn-icons-png.flaticon.com/512/2965/2965879.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "https://cdn-icons-png.flaticon.com/512/2965/2965879.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        }
+    ]
+=======
+{
+    "name": "STREAM PRO",
+    "short_name": "STREAM PRO",
+    "start_url": "./index.html",
+    "display": "standalone",
+    "background_color": "#0b0c10",
+    "theme_color": "#0b0c10",
+    "orientation": "portrait",
+    "icons": [
+        {
+            "src": "https://cdn-icons-png.flaticon.com/512/2965/2965879.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "https://cdn-icons-png.flaticon.com/512/2965/2965879.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        }
+    ]
+>>>>>>> 05c204be5d3899ab17c81d12ab6122b3924c1d75
+}

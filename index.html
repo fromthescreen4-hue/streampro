@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StreamPro CMS</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0b0c10">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/lucide/0.263.0/lucide.min.css" rel="stylesheet">
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        body { background-color: #0b0c10; color: white; }
+        /* Smooth scrolling */
+        html { scroll-behavior: smooth; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useMemo } = React;
+
+        // --- MOCK FIREBASE (For Browser/Demo Compatibility) ---
+        // This replaces the import statements and provides a working "CMS" using LocalStorage
+        const INITIAL_CONFIG = {
+            slides: [
+                { 
+                    id: '1', 
+                    title: 'ICC T20 WC 2026: USA vs NAM', 
+                    subtitle: 'Group Stage - Live from Dallas', 
+                    image: "https://i.postimg.cc/J0ytVJj2/image.png",
+                    link: 'https://amg01269-amg01269c1-sportstribal-emea-5204.playouts.now.amagi.tv/ts-eu-w1-n2/playlist/amg01269-willowtvfast-willowplus-sportstribalemea/playlist.m3u8',
+                    statsLink: '' 
+                },
+                { 
+                    id: '2', 
+                    title: 'Champions League Final', 
+                    subtitle: 'Real Madrid vs Liverpool - LIVE from Paris', 
+                    image: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1200&q=80',
+                    link: 'https://amg01269-amg01269c1-sportstribal-emea-5204.playouts.now.amagi.tv/ts-eu-w1-n2/playlist/amg01269-willowtvfast-willowplus-sportstribalemea/playlist.m3u8',
+                    statsLink: '' 
+                }
+            ],
+            news: [
+                { id: 'n1', title: 'Mbappe confirms move to Madrid', date: '2 hours ago', category: 'Transfer News' },
+                { id: 'n2', title: 'India leads by 200 runs against Australia', date: '5 hours ago', category: 'Cricket' },
+                { id: 'n3', title: 'New record set in F1 Monaco Grand Prix', date: 'Yesterday', category: 'Formula 1' }
+            ]
+        };
+
+        const mockDB = {
+            subscribe: (callback) => {
+                const load = () => {
+                    const data = localStorage.getItem('stream_cms_config_v2');
+                    callback(data ? JSON.parse(data) : INITIAL_CONFIG);
+                };
+                load();
+                window.addEventListener('storage', load);
+                window.addEventListener('cms_local_update', load);
+                return () => {
+                    window.removeEventListener('storage', load);
+                    window.removeEventListener('cms_local_update', load);
+                };
+            },
+            update: (newData) => {
+                localStorage.setItem('stream_cms_config_v2', JSON.stringify(newData));
+                window.dispatchEvent(new Event('cms_local_update'));
+            }
+        };
+
+        // --- ICON WRAPPER ---
+        const Icon = ({ name, size = 24, className, ...props }) => {
+            useEffect(() => {
+                lucide.createIcons();
+            }, [name]);
+            return <i data-lucide={name} style={{ width: size, height: size }} className={className} {...props}></i>;
+        };
+
+        // Map Lucide React names to data-lucide names
+        const Home = (p) => <Icon name="home" {...p} />;
+        const BarChart2 = (p) => <Icon name="bar-chart-2" {...p} />;
+        const Tv = (p) => <Icon name="tv" {...p} />;
+        const Newspaper = (p) => <Icon name="newspaper" {...p} />;
+        const Search = (p) => <Icon name="search" {...p} />;
+        const User = (p) => <Icon name="user" {...p} />;
+        const Play = (p) => <Icon name="play" {...p} />;
+        const ChevronRight = (p) => <Icon name="chevron-right" {...p} />;
+        const Settings = (p) => <Icon name="settings" {...p} />;
+        const Plus = (p) => <Icon name="plus" {...p} />;
+        const Trash2 = (p) => <Icon name="trash-2" {...p} />;
+        const X = (p) => <Icon name="x" {...p} />;
+        const Volume2 = (p) => <Icon name="volume-2" {...p} />;
+        const Maximize = (p) => <Icon name="maximize" {...p} />;
+        const ExternalLink = (p) => <Icon name="external-link" {...p} />;
+        const Layout = (p) => <Icon name="layout" {...p} />;
+        const Clock = (p) => <Icon name="clock" {...p} />;
+        const Eye = (p) => <Icon name="eye" {...p} />;
+
+        const TABS = [
+            { id: 'home', label: 'Home', icon: Home },
+            { id: 'stats', label: 'Stats', icon: BarChart2 },
+            { id: 'highlights', label: 'Highlights', icon: Tv },
+            { id: 'news', label: 'News Feed', icon: Newspaper },
+        ];
+
+        // --- MAIN APP COMPONENT ---
+        const App = () => {
+            const [activeTab, setActiveTab] = useState('home');
+            const [showAdmin, setShowAdmin] = useState(false);
+            const [isIframeView, setIsIframeView] = useState(false);
+            const [config, setConfig] = useState(INITIAL_CONFIG);
+            const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
+
+            // Real-time Data Sync
+            useEffect(() => {
+                const unsubscribe = mockDB.subscribe((data) => {
+                    setConfig(data);
+                });
+                return () => unsubscribe();
+            }, []);
+
+            // Auto-slide
+            useEffect(() => {
+                const interval = setInterval(() => {
+                    setCurrentSlideIndex(prev => (prev + 1) % config.slides.length);
+                }, 5000);
+                return () => clearInterval(interval);
+            }, [config.slides.length]);
+
+            const updateCMS = (newConfig) => {
+                mockDB.update(newConfig);
+            };
+
+            const handleWatch = (match) => {
+                // Redirect to the live page created previously
+                const statsParam = match.statsLink ? `&stats=${encodeURIComponent(match.statsLink)}` : '';
+                window.location.href = `live/index.html?src=${encodeURIComponent(match.link)}${statsParam}`;
+            };
+
+            // Iframe View Render (Simulated)
+            if (isIframeView) {
+                return (
+                    <div className="w-full h-screen bg-black overflow-hidden relative">
+                        <button 
+                            onClick={() => setIsIframeView(false)}
+                            className="absolute top-4 right-4 z-50 bg-black/50 p-2 rounded-full border border-white/20 hover:bg-indigo-600 transition"
+                        >
+                            <X size={16} className="text-white" />
+                        </button>
+                        <HeroSlider 
+                            slides={config.slides} 
+                            index={currentSlideIndex} 
+                            onWatch={handleWatch}
+                            compact={true}
+                        />
+                    </div>
+                );
+            }
+
+            return (
+                <div className="min-h-screen bg-[#0b0c10] text-gray-100 font-sans selection:bg-indigo-500/30 pb-24">
+                    {/* Header */}
+                    <header className="fixed top-0 left-0 right-0 z-50 bg-[#0b0c10]/90 backdrop-blur-xl border-b border-white/5 px-6 py-4 flex items-center justify-between">
+                        <div className="flex items-center gap-4">
+                            <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                                <Layout className="text-white" size={24} />
+                            </div>
+                            <div>
+                                <h1 className="text-xl font-black tracking-tighter uppercase italic leading-none">
+                                    STREAM<span className="text-indigo-500">PRO</span>
+                                </h1>
+                                <p className="text-[10px] text-gray-500 font-bold uppercase tracking-[0.2em]">Live Edition</p>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-6">
+                            <button 
+                                onClick={() => setIsIframeView(true)}
+                                className="hidden md:flex items-center gap-2 text-xs font-bold text-gray-400 hover:text-white transition"
+                            >
+                                <ExternalLink size={14} /> Fullscreen
+                            </button>
+                            <div className="flex items-center gap-3">
+                                <button onClick={() => setShowAdmin(!showAdmin)} className="p-2 hover:bg-white/5 rounded-full transition">
+                                    <Settings size={22} className={showAdmin ? 'text-indigo-500' : 'text-gray-400'} />
+                                </button>
+                                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-600 to-purple-600 border border-white/10" />
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Main Content */}
+                    <main className="pt-20">
+                        {showAdmin ? (
+                            <AdminPanel config={config} onUpdate={updateCMS} onClose={() => setShowAdmin(false)} />
+                        ) : (
+                            <div className="animate-in fade-in duration-700">
+                                {/* Hero Slider */}
+                                <HeroSlider 
+                                    slides={config.slides} 
+                                    index={currentSlideIndex} 
+                                    onWatch={handleWatch} 
+                                />
+
+                                {/* Content Grid */}
+                                <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-12 gap-8 mt-12">
+                                    
+                                    {/* Left Column: Match Feed */}
+                                    <div className="lg:col-span-8 space-y-10">
+                                        <section>
+                                            <div className="flex items-center justify-between mb-6 border-l-4 border-indigo-500 pl-4">
+                                                <h2 className="text-2xl font-black uppercase italic tracking-tight">Live & Trending</h2>
+                                                <span className="text-xs font-bold text-indigo-400 cursor-pointer hover:underline">View All</span>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                                {config.slides.map(item => (
+                                                    <article key={item.id} className="group bg-white/5 rounded-2xl overflow-hidden border border-white/5 hover:border-indigo-500/30 transition-all">
+                                                        <div className="relative aspect-video overflow-hidden">
+                                                            <img src={item.image} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy" />
+                                                            <div className="absolute top-3 left-3 bg-red-600 px-2 py-0.5 rounded text-[10px] font-black uppercase shadow-lg">Live</div>
+                                                        </div>
+                                                        <div className="p-5">
+                                                            <div className="flex items-center gap-2 text-[10px] text-gray-500 font-bold uppercase mb-2">
+                                                                <Clock size={12} /> Today 20:30
+                                                                <span className="text-indigo-500">•</span>
+                                                                <Eye size={12} /> 1.2M Watching
+                                                            </div>
+                                                            <h3 className="text-lg font-bold group-hover:text-indigo-400 transition">{item.title}</h3>
+                                                            <p className="text-sm text-gray-400 mt-2 line-clamp-2">{item.subtitle}</p>
+                                                            <button 
+                                                                onClick={() => handleWatch(item)}
+                                                                className="mt-4 flex items-center gap-2 text-xs font-black uppercase tracking-wider text-indigo-500 group-hover:translate-x-1 transition"
+                                                            >
+                                                                Watch Stream <ChevronRight size={14} />
+                                                            </button>
+                                                        </div>
+                                                    </article>
+                                                ))}
+                                            </div>
+                                        </section>
+                                    </div>
+
+                                    {/* Right Column: Sidebar */}
+                                    <aside className="lg:col-span-4 space-y-10">
+                                        <section className="bg-white/5 rounded-3xl p-6 border border-white/5">
+                                            <h3 className="text-sm font-black uppercase tracking-widest text-gray-500 mb-6 flex items-center gap-2">
+                                                <Newspaper size={16} /> Latest News
+                                            </h3>
+                                            <div className="space-y-6">
+                                                {config.news.map(news => (
+                                                    <div key={news.id} className="group cursor-pointer">
+                                                        <span className="text-[10px] font-black uppercase text-indigo-500 bg-indigo-500/10 px-2 py-0.5 rounded">{news.category}</span>
+                                                        <h4 className="mt-2 text-sm font-bold leading-tight group-hover:text-indigo-400 transition">{news.title}</h4>
+                                                        <p className="text-[10px] text-gray-500 mt-1">{news.date}</p>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </section>
+
+                                        <div className="bg-indigo-600 rounded-3xl p-8 relative overflow-hidden group">
+                                            <div className="absolute -top-10 -right-10 w-40 h-40 bg-white/10 rounded-full blur-3xl" />
+                                            <h3 className="text-xl font-black italic mb-2 relative z-10">UPGRADE TO PRO</h3>
+                                            <p className="text-xs text-white/70 mb-6 relative z-10">Get ad-free streaming and 4K quality.</p>
+                                            <button className="bg-white text-indigo-600 w-full py-3 rounded-xl font-black text-xs relative z-10 hover:scale-105 transition">START TRIAL</button>
+                                        </div>
+                                    </aside>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+
+                    {/* Mobile Nav */}
+                    <nav className="fixed bottom-0 left-0 right-0 bg-[#0b0c10]/95 backdrop-blur-md border-t border-white/5 flex justify-around items-center py-4 z-50 px-4 md:hidden">
+                        {TABS.map((tab) => {
+                            const TabIcon = tab.icon;
+                            const isActive = activeTab === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    onClick={() => { setActiveTab(tab.id); setShowAdmin(false); }}
+                                    className={`flex flex-col items-center gap-1 transition-all ${isActive ? 'text-indigo-500' : 'text-gray-500'}`}
+                                >
+                                    <TabIcon size={24} />
+                                    <span className="text-[9px] font-bold uppercase tracking-widest">{tab.label}</span>
+                                </button>
+                            );
+                        })}
+                    </nav>
+                </div>
+            );
+        };
+
+        // --- SUB-COMPONENTS ---
+
+        const HeroSlider = React.memo(({ slides, index, onWatch, compact = false }) => {
+            const current = slides[index] || slides[0];
+            if (!current) return null;
+
+            return (
+                <section className={`relative w-full ${compact ? 'h-full' : 'h-[400px] md:h-[550px]'} overflow-hidden`}>
+                    <img src={current.image} className="w-full h-full object-cover transition-all duration-1000 transform scale-105" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0b0c10] via-transparent to-[#0b0c10]/40" />
+                    
+                    <div className={`absolute bottom-0 left-0 right-0 p-8 md:p-16 max-w-4xl animate-in slide-in-from-left duration-500`}>
+                        <div className="flex items-center gap-2 mb-4">
+                            <span className="bg-indigo-600 text-[10px] font-black px-3 py-1 rounded tracking-widest uppercase">Major Match</span>
+                            <span className="text-[10px] text-white/50 font-bold uppercase">{index + 1} / {slides.length}</span>
+                        </div>
+                        <h2 className="text-3xl md:text-6xl font-black mb-4 uppercase italic tracking-tighter leading-none">{current.title}</h2>
+                        <p className="text-sm md:text-lg text-gray-300 mb-8 max-w-xl line-clamp-2">{current.subtitle}</p>
+                        <div className="flex gap-4">
+                            <button 
+                                onClick={() => onWatch(current)}
+                                className="bg-indigo-600 text-white px-10 py-4 rounded-full font-black text-sm flex items-center gap-3 hover:bg-indigo-700 transition shadow-xl shadow-indigo-600/20"
+                            >
+                                <Play size={20} className="fill-white" /> WATCH NOW
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Slide Indicators */}
+                    <div className="absolute bottom-8 right-8 flex gap-2">
+                        {slides.map((_, i) => (
+                            <div key={i} className={`h-1 rounded-full transition-all duration-500 ${i === index ? 'w-8 bg-indigo-500' : 'w-2 bg-white/20'}`} />
+                        ))}
+                    </div>
+                </section>
+            );
+        });
+
+        const AdminPanel = ({ config, onUpdate, onClose }) => {
+            const [newSlide, setNewSlide] = useState({ title: '', subtitle: '', image: '', link: '', statsLink: '' });
+
+            const handleAdd = () => {
+                if (!newSlide.title) return;
+                const updated = {
+                    ...config,
+                    slides: [...config.slides, { ...newSlide, id: Date.now().toString() }]
+                };
+                onUpdate(updated);
+                setNewSlide({ title: '', subtitle: '', image: '', link: '', statsLink: '' });
+            };
+
+            const removeSlide = (id) => {
+                onUpdate({ ...config, slides: config.slides.filter(s => s.id !== id) });
+            };
+
+            return (
+                <div className="p-8 max-w-5xl mx-auto bg-[#16171d] min-h-screen rounded-t-[3rem] border-t border-white/10 animate-in slide-in-from-bottom duration-500 mt-4">
+                    <div className="flex justify-between items-center mb-10">
+                        <div>
+                            <h2 className="text-3xl font-black uppercase italic">CMS Manager</h2>
+                            <p className="text-xs text-gray-500 font-bold tracking-widest mt-1">Update Content & Slider</p>
+                        </div>
+                        <button onClick={onClose} className="p-4 bg-white/5 rounded-full hover:bg-white/10"><X size={20} /></button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-10">
+                        {/* Left: Add Form */}
+                        <div className="md:col-span-1 space-y-6">
+                            <h3 className="text-xs font-black uppercase text-indigo-500 tracking-widest">New Entry</h3>
+                            <div className="space-y-4">
+                                <input 
+                                    className="w-full bg-black/40 border border-white/5 p-4 rounded-2xl focus:border-indigo-500 outline-none text-sm text-white"
+                                    placeholder="Match Title"
+                                    value={newSlide.title}
+                                    onChange={e => setNewSlide({...newSlide, title: e.target.value})}
+                                />
+                                <textarea 
+                                    className="w-full bg-black/40 border border-white/5 p-4 rounded-2xl focus:border-indigo-500 outline-none text-sm h-24 text-white"
+                                    placeholder="Description/Subtitle"
+                                    value={newSlide.subtitle}
+                                    onChange={e => setNewSlide({...newSlide, subtitle: e.target.value})}
+                                />
+                                <input 
+                                    className="w-full bg-black/40 border border-white/5 p-4 rounded-2xl focus:border-indigo-500 outline-none text-sm text-white"
+                                    placeholder="Image URL"
+                                    value={newSlide.image}
+                                    onChange={e => setNewSlide({...newSlide, image: e.target.value})}
+                                />
+                                <input 
+                                    className="w-full bg-black/40 border border-white/5 p-4 rounded-2xl focus:border-indigo-500 outline-none text-sm text-white"
+                                    placeholder="Stream Link / Iframe URL"
+                                    value={newSlide.link}
+                                    onChange={e => setNewSlide({...newSlide, link: e.target.value})}
+                                />
+                                <input 
+                                    className="w-full bg-black/40 border border-white/5 p-4 rounded-2xl focus:border-indigo-500 outline-none text-sm text-white"
+                                    placeholder="Cricbuzz Match URL (Optional)"
+                                    value={newSlide.statsLink}
+                                    onChange={e => setNewSlide({...newSlide, statsLink: e.target.value})}
+                                />
+                                <button 
+                                    onClick={handleAdd}
+                                    className="w-full bg-indigo-600 p-4 rounded-2xl font-black uppercase text-xs hover:bg-indigo-700 transition text-white"
+                                >
+                                    Add to Stream
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Right: Live List */}
+                        <div className="md:col-span-2">
+                            <h3 className="text-xs font-black uppercase text-gray-500 tracking-widest mb-6">Current Content</h3>
+                            <div className="grid grid-cols-1 gap-4">
+                                {config.slides.map(slide => (
+                                    <div key={slide.id} className="flex items-center gap-6 p-4 bg-black/20 rounded-3xl border border-white/5 group">
+                                        <img src={slide.image} className="w-32 h-20 object-cover rounded-2xl" />
+                                        <div className="flex-1">
+                                            <h4 className="font-bold text-sm text-white">{slide.title}</h4>
+                                            <p className="text-[10px] text-gray-500 truncate max-w-xs">{slide.link}</p>
+                                        </div>
+                                        <button 
+                                            onClick={() => removeSlide(slide.id)}
+                                            className="p-3 text-red-500 bg-red-500/10 rounded-full opacity-0 group-hover:opacity-100 transition"
+                                        >
+                                            <Trash2 size={18} />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
